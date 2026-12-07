@@ -19,20 +19,21 @@ type oomDetailBudget struct {
 }
 
 type oomStats struct {
-	_                      structs.HostLayout
-	Histogram              [11]uint64
-	Count                  uint64
-	Anomalies              uint64
-	Critical               uint64
-	Bytes                  uint64
-	Retransmits            uint64
-	Resets                 uint64
-	RingFailures           uint64
-	Suppressed             uint64
-	DetailBudgetFailures   uint64
-	TrackingFailures       uint64
-	Unmatched              uint64
-	BookkeepingCompletions uint64
+	_                       structs.HostLayout
+	DeviceAttributionMisses uint64
+	Histogram               [11]uint64
+	Count                   uint64
+	Anomalies               uint64
+	Critical                uint64
+	Bytes                   uint64
+	Retransmits             uint64
+	Resets                  uint64
+	RingFailures            uint64
+	Suppressed              uint64
+	DetailBudgetFailures    uint64
+	TrackingFailures        uint64
+	Unmatched               uint64
+	BookkeepingCompletions  uint64
 }
 
 // Names of all BPF objects in the ELF.

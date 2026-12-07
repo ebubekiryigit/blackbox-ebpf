@@ -3,6 +3,7 @@
 // manipulating a real disk or depending on scheduler timing.
 #include "common.h"
 #include "request_timing.h"
+#include "device_metrics.h"
 struct {
   __uint(type, 2);
   __uint(max_entries, 1);
@@ -26,6 +27,19 @@ SEC("socket") int policies(void *ctx) {
   struct policy_input *input = bpf_map_lookup_elem(&test_input, &zero);
   if (!input)
     return 0;
+  if (input->action == 4) {
+    struct stats *s = get_stats();
+    if (!s)
+      return 0;
+    struct event e = {};
+    e.major = input->generation;
+    e.disk_seq = 42;
+    e.operation = input->critical;
+    e.bytes = 4096;
+    histogram(s, input->now);
+    device_observation(s, &e, input->now);
+    return 0;
+  }
   if (input->action == 2) {
     struct stats *s = get_stats();
     return s && allowed(s, input->now, input->critical != 0);

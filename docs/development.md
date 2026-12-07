@@ -135,8 +135,8 @@ GOMAXPROCS=1 go test -c -o /tmp/blackbox-capture.test ./internal/capture
 
 RSS includes the Go runtime, benchmark harness and fixture construction; it is
 not a decoder-only peak or a hard memory bound. On this workload streaming used
-less peak process memory but more CPU and total allocations. Keep streaming for
-v0.2; revisit with pprof and Linux measurements if production capture sizes
+less peak process memory but more CPU and total allocations. Revisit with pprof
+and Linux measurements if production capture sizes
 make the allocation cost material.
 
 ## Documentation and versions

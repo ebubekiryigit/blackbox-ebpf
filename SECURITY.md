@@ -9,11 +9,11 @@ Do not post exploit details or sensitive captures in a public issue.
 
 If the form is temporarily unavailable, ask the maintainer for a private contact
 without disclosing the vulnerability publicly. There is no published response-time
-commitment during the v0.2 preview.
+commitment during the public preview.
 
 ## Supported versions
 
-Security fixes target the latest v0.2 patch release and the current `main` branch.
+Security fixes target the latest published preview release and the current `main` branch.
 Older preview patch releases are not maintained independently. Upgrade instructions
 and config, capture, and socket compatibility contracts are in
 [docs/compatibility.md](docs/compatibility.md).
@@ -31,8 +31,10 @@ to overwrite. Archive decoding and control requests have explicit bounded size a
 concurrency limits. Keep those bounds intact for untrusted inputs.
 
 Blackbox collects timing and infrastructure metadata, including hostnames,
-process identities, cgroup paths and network endpoints. It does not
-collect packet payloads, process argv or environments. Captures are not encrypted;
+process identities, cgroup paths, network endpoints, block device names and
+sampled RAID/device-mapper relationships. Mapper names can identify workloads.
+Serial numbers, WWNs, filesystem UUIDs and SMART data are not collected.
+Blackbox does not collect packet payloads, process argv or environments. Captures are not encrypted;
 use appropriate access control and secure transfer. A compressed `.bbx` file is
 not anonymized. Do not commit incident captures or local deployment configuration.
 

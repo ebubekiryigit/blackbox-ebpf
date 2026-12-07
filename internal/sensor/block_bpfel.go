@@ -18,6 +18,25 @@ type blockDetailBudget struct {
 	Used uint64
 }
 
+type blockDeviceKey struct {
+	_       structs.HostLayout
+	DiskSeq uint64
+	Major   uint32
+	Minor   uint32
+}
+
+type blockDeviceStats struct {
+	_          structs.HostLayout
+	Operations [4]struct {
+		_         structs.HostLayout
+		Histogram [20]uint64
+		Count     uint64
+		Bytes     uint64
+		Anomalies uint64
+		Critical  uint64
+	}
+}
+
 type blockInflight struct {
 	_      structs.HostLayout
 	Timing struct {
@@ -28,6 +47,7 @@ type blockInflight struct {
 	}
 	Identity struct {
 		_               structs.HostLayout
+		DiskSeq         uint64
 		MonoNs          uint64
 		LatencyNs       uint64
 		CgroupId        uint64
@@ -52,20 +72,21 @@ type blockInflight struct {
 }
 
 type blockStats struct {
-	_                      structs.HostLayout
-	Histogram              [11]uint64
-	Count                  uint64
-	Anomalies              uint64
-	Critical               uint64
-	Bytes                  uint64
-	Retransmits            uint64
-	Resets                 uint64
-	RingFailures           uint64
-	Suppressed             uint64
-	DetailBudgetFailures   uint64
-	TrackingFailures       uint64
-	Unmatched              uint64
-	BookkeepingCompletions uint64
+	_                       structs.HostLayout
+	DeviceAttributionMisses uint64
+	Histogram               [11]uint64
+	Count                   uint64
+	Anomalies               uint64
+	Critical                uint64
+	Bytes                   uint64
+	Retransmits             uint64
+	Resets                  uint64
+	RingFailures            uint64
+	Suppressed              uint64
+	DetailBudgetFailures    uint64
+	TrackingFailures        uint64
+	Unmatched               uint64
+	BookkeepingCompletions  uint64
 }
 
 // Names of all BPF objects in the ELF.
@@ -75,12 +96,14 @@ const (
 	blockMapAggregates          = "aggregates"
 	blockMapDetailBudgets       = "detail_budgets"
 	blockMapDetails             = "details"
+	blockMapDevices             = "devices"
 	blockMapStarts              = "starts"
 	blockProgComplete           = "complete"
 	blockProgIssue              = "issue"
 	blockProgRequeue            = "requeue"
 	blockVarCriticalThresholdNs = "critical_threshold_ns"
 	blockVarDetailRate          = "detail_rate"
+	blockVarEmptyDevice         = "empty_device"
 	blockVarRequeueArgIndex     = "requeue_arg_index"
 	blockVarRqArgIndex          = "rq_arg_index"
 	blockVarThresholdNs         = "threshold_ns"
@@ -140,6 +163,7 @@ type blockMapSpecs struct {
 	Aggregates    *ebpf.MapSpec `ebpf:"aggregates"`
 	DetailBudgets *ebpf.MapSpec `ebpf:"detail_budgets"`
 	Details       *ebpf.MapSpec `ebpf:"details"`
+	Devices       *ebpf.MapSpec `ebpf:"devices"`
 	Starts        *ebpf.MapSpec `ebpf:"starts"`
 }
 
@@ -149,6 +173,7 @@ type blockMapSpecs struct {
 type blockVariableSpecs struct {
 	CriticalThresholdNs *ebpf.VariableSpec `ebpf:"critical_threshold_ns"`
 	DetailRate          *ebpf.VariableSpec `ebpf:"detail_rate"`
+	EmptyDevice         *ebpf.VariableSpec `ebpf:"empty_device"`
 	RequeueArgIndex     *ebpf.VariableSpec `ebpf:"requeue_arg_index"`
 	RqArgIndex          *ebpf.VariableSpec `ebpf:"rq_arg_index"`
 	ThresholdNs         *ebpf.VariableSpec `ebpf:"threshold_ns"`
@@ -177,6 +202,7 @@ type blockMaps struct {
 	Aggregates    *ebpf.Map `ebpf:"aggregates"`
 	DetailBudgets *ebpf.Map `ebpf:"detail_budgets"`
 	Details       *ebpf.Map `ebpf:"details"`
+	Devices       *ebpf.Map `ebpf:"devices"`
 	Starts        *ebpf.Map `ebpf:"starts"`
 }
 
@@ -185,6 +211,7 @@ func (m *blockMaps) Close() error {
 		m.Aggregates,
 		m.DetailBudgets,
 		m.Details,
+		m.Devices,
 		m.Starts,
 	)
 }
@@ -195,6 +222,7 @@ func (m *blockMaps) Close() error {
 type blockVariables struct {
 	CriticalThresholdNs *ebpf.Variable `ebpf:"critical_threshold_ns"`
 	DetailRate          *ebpf.Variable `ebpf:"detail_rate"`
+	EmptyDevice         *ebpf.Variable `ebpf:"empty_device"`
 	RequeueArgIndex     *ebpf.Variable `ebpf:"requeue_arg_index"`
 	RqArgIndex          *ebpf.Variable `ebpf:"rq_arg_index"`
 	ThresholdNs         *ebpf.Variable `ebpf:"threshold_ns"`

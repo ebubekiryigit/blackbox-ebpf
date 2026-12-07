@@ -42,17 +42,20 @@ type Process struct {
 	Details int    `json:"details"`
 }
 type Report struct {
-	Assessment Assessment     `json:"assessment"`
-	Host       model.Host     `json:"host"`
-	Manifest   model.Manifest `json:"manifest"`
-	Signals    []Summary      `json:"signals"`
-	Timeline   []model.Event  `json:"timeline"`
-	Processes  []Process      `json:"processes"`
-	Findings   []Finding      `json:"findings"`
+	Devices                 []model.DeviceMetric `json:"block_devices,omitempty"`
+	DeviceAttributionMisses uint64               `json:"device_attribution_misses,omitempty"`
+	Assessment              Assessment           `json:"assessment"`
+	Host                    model.Host           `json:"host"`
+	Manifest                model.Manifest       `json:"manifest"`
+	Signals                 []Summary            `json:"signals"`
+	Timeline                []model.Event        `json:"timeline"`
+	Processes               []Process            `json:"processes"`
+	Findings                []Finding            `json:"findings"`
 }
 
 func Analyze(c model.Capture) Report {
 	r := Report{Host: c.Host, Manifest: c.Manifest, Processes: []Process{}, Findings: []Finding{}}
+	r.Devices, r.DeviceAttributionMisses = deviceSummaries(c)
 	count := 0
 	for _, s := range c.Segments {
 		count += len(s.Events)
@@ -173,8 +176,15 @@ func Analyze(c model.Capture) Report {
 				direct++
 			}
 		}
-		if (s.Anomalies > 0 || s.Critical > 0 || direct > 0) && (f == "block_io" || f == "scheduler") {
+		deviceSlow, deviceCritical := uint64(0), uint64(0)
+		if f == "block_io" {
+			deviceSlow, deviceCritical = blockDeviceSignals(r)
+		}
+		if (s.Anomalies > 0 || s.Critical > 0 || direct > 0 || deviceSlow > 0 || deviceCritical > 0) && (f == "block_io" || f == "scheduler") {
 			refs := []EvidenceRef{{"aggregate", len(r.Signals) - 1, fmt.Sprintf("%d threshold exceedances", s.Anomalies)}}
+			if deviceSlow > s.Anomalies || deviceCritical > s.Critical {
+				refs = append(refs, blockDeviceEvidence(r)...)
+			}
 			for i, e := range r.Timeline {
 				if e.Type == f && e.LatencyNS > 0 {
 					refs = append(refs, EvidenceRef{"event", i, fmt.Sprintf("%s pid=%d latency=%s", e.Comm, e.PID, time.Duration(e.LatencyNS))})
@@ -233,7 +243,14 @@ func withLoss(r Report) Report {
 	return r
 }
 func percentile(h model.Histogram, p uint64) string {
-	count := h.Count()
+	return histogramPercentile(h[:], model.HistogramMinNS, p)
+}
+
+func histogramPercentile(h []uint64, minNS, p uint64) string {
+	var count uint64
+	for _, n := range h {
+		count += n
+	}
 	if count == 0 {
 		return "n/a"
 	}
@@ -242,10 +259,10 @@ func percentile(h model.Histogram, p uint64) string {
 	for i, v := range h {
 		n += v
 		if n >= target {
-			if i == model.HistogramBuckets-1 {
-				return fmt.Sprintf(">=%s", time.Duration(model.HistogramMinNS<<(i-1)))
+			if i == len(h)-1 {
+				return fmt.Sprintf(">=%s", time.Duration(minNS<<(i-1)))
 			}
-			return fmt.Sprintf("<%s", time.Duration(model.HistogramMinNS<<i))
+			return fmt.Sprintf("<%s", time.Duration(minNS<<i))
 		}
 	}
 	return "n/a"

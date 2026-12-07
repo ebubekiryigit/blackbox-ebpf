@@ -22,9 +22,12 @@ import (
 
 	"github.com/ebubekiryigit/blackbox-ebpf/internal/config"
 	"github.com/ebubekiryigit/blackbox-ebpf/internal/model"
+	"github.com/ebubekiryigit/blackbox-ebpf/internal/storage"
+	"golang.org/x/sys/unix"
 )
 
 type wireStats struct {
+	DeviceAttributionMisses                                uint64
 	Histogram                                              model.Histogram
 	Count, Anomalies, Critical, Bytes, Retransmits, Resets uint64
 	RingFailures, Suppressed, DetailFailures               uint64
@@ -32,6 +35,7 @@ type wireStats struct {
 	BookkeepingCompletions                                 uint64
 }
 type wireEvent struct {
+	DiskSeq                                            uint64
 	MonoNS, LatencyNS, CgroupID, ProcessStartNS, Bytes uint64
 	PID, TGID, CPU, Major, Minor, Kind, State          uint32
 	SourcePort, DestinationPort, Family, Operation     uint16
@@ -55,6 +59,10 @@ type kernelSensor struct {
 	previousDecode     uint64
 	lastBudgetSweepSec uint64
 	staleBudgetKeys    []uint64
+	devicePrevious     map[blockDeviceKey]blockDeviceStats
+	devicePerCPU       []blockDeviceStats
+	topology           atomic.Pointer[model.StorageTopology]
+	metadataStop       chan struct{}
 }
 
 func (s *kernelSensor) Name() string { return s.name }
@@ -152,9 +160,31 @@ func openDefinitions(c config.Config, defs []definition) ([]Sensor, []model.Sens
 		var col *ebpf.Collection
 		if err == nil {
 			configureMaps(spec, c.Resources)
+			if m := spec.Maps["devices"]; m != nil {
+				m.MaxEntries, err = deviceCapacity(cpus, int(m.ValueSize))
+			}
+		}
+		if err == nil {
 			col, err = ebpf.NewCollection(spec)
 		}
 		s := &kernelSensor{name: d.name, collection: col, perCPU: make([]wireStats, cpus), health: model.SensorHealth{Name: d.name, State: "healthy"}}
+		if d.name == "block_io" && err == nil {
+			s.devicePrevious = make(map[blockDeviceKey]blockDeviceStats)
+			s.devicePerCPU = make([]blockDeviceStats, cpus)
+			m := spec.Maps["devices"]
+			s.health.DeviceCapacity = m.MaxEntries
+			s.health.DeviceValueBudget = uint64(m.MaxEntries) * uint64(m.ValueSize) * uint64(cpus)
+			if types, er := btf.LoadKernelSpec(); er == nil {
+				var disk *btf.Struct
+				if types.TypeByName("gendisk", &disk) == nil {
+					for _, member := range disk.Members {
+						if member.Name == "diskseq" {
+							s.health.DiskSequenceSupported = true
+						}
+					}
+				}
+			}
+		}
 		if d.name == "tcp" && err == nil {
 			s.health.TCPResetCoverage = tcpResetCoverage()
 		}
@@ -367,6 +397,28 @@ func (s *kernelSensor) fail(err error) {
 	s.health.Reason = err.Error()
 }
 func (s *kernelSensor) Start(ctx context.Context, sink Sink) error {
+	if s.name == "block_io" {
+		s.metadataStop = make(chan struct{})
+		s.done.Add(1)
+		go func() {
+			defer s.done.Done()
+			ticker := time.NewTicker(config.StorageRefreshInterval)
+			defer ticker.Stop()
+			for {
+				var ts unix.Timespec
+				if unix.ClockGettime(unix.CLOCK_BOOTTIME, &ts) == nil {
+					s.topology.Store(storage.Scan("/sys", uint64(ts.Nano())))
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-s.metadataStop:
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+	}
 	s.done.Add(1)
 	go func() {
 		defer s.done.Done()
@@ -423,6 +475,7 @@ func normalize(w wireEvent) model.Event {
 		e.PIDOnly = true
 	}
 	if w.Kind == 1 {
+		e.DiskSeq = w.DiskSeq
 		switch w.Operation {
 		case 0:
 			e.Operation = "read"
@@ -481,6 +534,7 @@ func (s *kernelSensor) Snapshot(start, end uint64) (model.Metric, error) {
 	}
 	var sum wireStats
 	for _, v := range s.perCPU {
+		sum.DeviceAttributionMisses += v.DeviceAttributionMisses
 		for i, n := range v.Histogram {
 			sum.Histogram[i] += n
 		}
@@ -504,12 +558,22 @@ func (s *kernelSensor) Snapshot(start, end uint64) (model.Metric, error) {
 	s.previousDecode = decodeFailures
 	m.BookkeepingCompletions = delta(sum.BookkeepingCompletions, p.BookkeepingCompletions)
 	m.Critical = delta(sum.Critical, p.Critical)
+	if s.name == "block_io" {
+		var err error
+		m.Block, err = s.deviceSnapshot(start, end)
+		if err != nil {
+			s.fail(err)
+			return model.Metric{}, err
+		}
+		m.Block.AttributionMisses = delta(sum.DeviceAttributionMisses, p.DeviceAttributionMisses)
+	}
 	for i, n := range sum.Histogram {
 		m.Histogram[i] = delta(n, p.Histogram[i])
 	}
 	s.mu.Lock()
 	s.health.Loss = model.Counters{RingFailures: sum.RingFailures, Suppressed: sum.Suppressed, DetailFailures: sum.DetailFailures, TrackingFailures: sum.TrackingFailures, Unmatched: sum.Unmatched, DecodeFailures: decodeFailures}
 	s.health.BookkeepingCompletions = sum.BookkeepingCompletions
+	s.health.DeviceAttributionMisses = sum.DeviceAttributionMisses
 	s.mu.Unlock()
 	return m, nil
 }
@@ -576,9 +640,27 @@ func delta(n, p uint64) uint64 {
 	}
 	return n - p
 }
-func (s *kernelSensor) Health() model.SensorHealth { s.mu.Lock(); defer s.mu.Unlock(); return s.health }
+func (s *kernelSensor) Health() model.SensorHealth {
+	s.mu.Lock()
+	h := s.health
+	s.mu.Unlock()
+	if s.name == "block_io" {
+		h.StorageTopologyState = "pending"
+		if topology := s.topology.Load(); topology != nil {
+			h.StorageTopologyState = "available"
+			h.StorageTopologyObservedNS = topology.ObservedMonoNS
+			if topology.Incomplete {
+				h.StorageTopologyState = "partial"
+			}
+		}
+	}
+	return h
+}
 func (s *kernelSensor) Close() error {
 	s.closeOnce.Do(func() {
+		if s.metadataStop != nil {
+			close(s.metadataStop)
+		}
 		for _, l := range s.links {
 			if err := l.Close(); err != nil && s.closeErr == nil {
 				s.closeErr = err

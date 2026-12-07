@@ -161,6 +161,17 @@ func (r *Recorder) addRollupMetric(m model.Metric) {
 			continue
 		}
 		prev.EndMonoNS = m.EndMonoNS
+		before := blockCost(prev.Block)
+		// Copy-on-write: a selected active rollup may still be being encoded.
+		prev.Block = prev.Block.Clone()
+		if prev.Block == nil {
+			prev.Block = m.Block.Clone()
+		} else {
+			prev.Block.Merge(m.Block)
+		}
+		cost := blockCost(prev.Block) - before
+		a.bytes += cost
+		r.bytes += cost
 		for j, n := range m.Histogram {
 			prev.Histogram[j] += n
 		}
@@ -189,7 +200,28 @@ func (r *Recorder) addRollupMetric(m model.Metric) {
 		a.bytes += cost
 		r.bytes += cost
 	}
+	m.Block = m.Block.Clone()
+	cost := blockCost(m.Block) + int64(len(m.Family))
+	a.bytes += cost
+	r.bytes += cost
 	a.segment.Metrics = append(ms, m)
+}
+
+func blockCost(b *model.BlockMetrics) int64 {
+	if b == nil {
+		return 0
+	}
+	n := int64(unsafe.Sizeof(*b)) + int64(cap(b.Devices))*int64(unsafe.Sizeof(model.DeviceMetric{}))
+	for _, d := range b.Devices {
+		n += int64(len(d.Operation))
+		if m := d.Metadata; m != nil {
+			n += int64(unsafe.Sizeof(*m)) + int64(len(m.Name)+len(m.Kind)+len(m.RAIDLevel)+len(m.MapperName)+len(m.Controller)) + int64(cap(m.Members))*int64(unsafe.Sizeof(model.DeviceID{}))
+			if m.Parent != nil {
+				n += int64(unsafe.Sizeof(*m.Parent))
+			}
+		}
+	}
+	return n
 }
 func stringCost(e model.Event) int64 {
 	return int64(len(e.Type) + len(e.Comm) + len(e.Operation) + len(e.SourceIP) + len(e.DestinationIP) + len(e.CgroupPath) + len(e.TCPDirection) + len(e.SocketContext) + len(e.EndpointSource))
@@ -230,7 +262,7 @@ func (r *Recorder) Event(e model.Event, now uint64) bool {
 func (r *Recorder) Metric(m model.Metric, now uint64) bool {
 	r.Advance(now)
 	ms := r.active.segment.Metrics
-	cost := int64(len(m.Family))
+	cost := int64(len(m.Family)) + blockCost(m.Block)
 	newCap := cap(ms)
 	if len(ms) == cap(ms) {
 		if newCap == 0 {
@@ -250,6 +282,7 @@ func (r *Recorder) Metric(m model.Metric, now uint64) bool {
 		copy(n, ms)
 		ms = n
 	}
+	m.Block = m.Block.Clone()
 	r.active.segment.Metrics = append(ms, m)
 	r.active.observe(m.StartMonoNS, m.EndMonoNS)
 	r.active.bytes += cost

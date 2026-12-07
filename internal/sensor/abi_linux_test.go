@@ -74,7 +74,15 @@ func TestEmbeddedWireABIAndConfiguredMapBudgets(t *testing.T) {
 			t.Fatal("event field missing from generated C ABI", field.Name)
 		}
 	}
-	if reflect.TypeFor[blockStats]().Field(1).Type.Len() != model.HistogramBuckets {
+	histogram, ok := reflect.TypeFor[blockStats]().FieldByName("Histogram")
+	if !ok || histogram.Type.Len() != model.HistogramBuckets {
 		t.Fatal("kernel/user histogram bucket mismatch")
+	}
+	spec, err := loadBlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := spec.Maps["devices"]; m.Type != ebpf.PerCPUHash || m.ValueSize != 768 || m.KeySize != 16 || m.Flags&1 == 0 {
+		t.Fatalf("device ABI or lazy allocation changed: %+v", m)
 	}
 }

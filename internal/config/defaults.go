@@ -10,10 +10,16 @@ import (
 // Only settings in settings.go are operator configuration. Implementation budgets
 // remain here so contributors can change them in one place.
 const (
-	MaxConfigBytes       = 1 << 20
-	MinHistory           = time.Second
-	MaxHistory           = 24 * time.Hour
-	MinMemory      int64 = 1 << 20
+	BlockDeviceCapacity          = 128
+	BlockDeviceValueBudget       = 32 << 20
+	StorageRefreshInterval       = 30 * time.Second
+	StorageTopologyNodes         = 256
+	StorageTopologyEdges         = 512
+	StorageStringBytes           = 128
+	MaxConfigBytes               = 1 << 20
+	MinHistory                   = time.Second
+	MaxHistory                   = 24 * time.Hour
+	MinMemory              int64 = 1 << 20
 	// RecorderBudgetBytes caps retained history accounting, not process RSS.
 	// Allow for JSON escaping and tar framing in the decoded archive budget.
 	// TestFullRecorderBudgetFitsDefaultCapture protects this relationship.

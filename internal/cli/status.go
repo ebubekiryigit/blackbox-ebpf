@@ -16,7 +16,7 @@ func renderStatus(w io.Writer, h model.Health, settings *model.RecordingSettings
 	enabled, active := sensorCounts(h)
 	notes := h.AutoCapture != nil && (h.AutoCapture.LastError != "" || h.AutoCapture.WriteOverdue)
 	for _, s := range h.Sensors {
-		notes = notes || s.Loss != (model.Counters{}) || s.BudgetPruneFailures > 0 || s.TCPResetCoverage == model.TCPResetCoverageUnknown
+		notes = notes || s.Loss != (model.Counters{}) || s.BudgetPruneFailures > 0 || s.DeviceAttributionMisses > 0 || s.TCPResetCoverage == model.TCPResetCoverageUnknown
 	}
 	notes = notes || h.IngressDrops+h.RecorderDrops+h.MetadataFailures+h.SnapshotFailures+h.ClockChanges > 0
 	tone, title := terminal.Good, "RECORDER ACTIVE"
@@ -66,6 +66,12 @@ func renderStatus(w io.Writer, h model.Health, settings *model.RecordingSettings
 		if s.TCPResetCoverage == model.TCPResetCoverageLimited {
 			t.Line(&b, terminal.Muted, "    ", "Capability: sent resets without a full socket are not visible on this kernel (socketless, TIME_WAIT, request sockets). Zero observed resets cannot establish their absence.")
 		}
+		if s.DeviceCapacity > 0 {
+			t.Line(&b, terminal.Muted, "    ", fmt.Sprintf("Device aggregates: up to %d disk lifetimes · %.2f MiB value payload capacity · topology %s", s.DeviceCapacity, float64(s.DeviceValueBudget)/(1<<20), s.StorageTopologyState))
+			if !s.DiskSequenceSupported {
+				t.Line(&b, terminal.Muted, "    ", "Capability: disk sequence unavailable; device metrics identify reusable addresses, not physical drive lifetimes.")
+			}
+		}
 	}
 	if a := h.AutoCapture; a != nil {
 		t.Section(&b, "AUTOMATIC CAPTURES")
@@ -113,6 +119,9 @@ func renderStatus(w io.Writer, h model.Health, settings *model.RecordingSettings
 	if notes {
 		t.Section(&b, "COLLECTION NOTES · SINCE DAEMON START")
 		for _, s := range h.Sensors {
+			if s.DeviceAttributionMisses > 0 {
+				t.Notice(&b, terminal.Warning, fmt.Sprintf("%d measured requests lacked device attribution", s.DeviceAttributionMisses), "Device identity was unavailable or the bounded device map could not admit these observations. Family counts and latency remain valid.")
+			}
 			if s.TCPResetCoverage == model.TCPResetCoverageUnknown {
 				message := "This kernel's socketless sent-reset capability could not be determined. Zero observed resets cannot establish their absence."
 				t.Notice(&b, terminal.Warning, "TCP reset coverage limited", message)

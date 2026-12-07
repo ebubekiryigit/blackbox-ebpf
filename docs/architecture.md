@@ -21,6 +21,7 @@ Unix socket snapshot → streamed .bbx file → offline analyzer
 | --- | --- |
 | `bpf/` | Raw tracepoint programs, CO-RE field access, aggregation and detail quotas |
 | `internal/sensor` | Embedded object loading, attachment, ring decoding, aggregate polling and health |
+| `internal/storage` | Bounded sysfs topology snapshots and sequence-checked device metadata |
 | `internal/autocapture` | Deterministic incident state, bounded trigger metadata, private rotating publication |
 | `internal/app` | One state-owning event loop, clock sampling, sensor-reader metadata wiring and failure policy |
 | `internal/recorder` | Time/memory retention, sealed segments and immutable snapshot selection |
@@ -77,6 +78,14 @@ without a verifiable allocation timestamp is excluded and counted as unmatched.
 Block/scheduler warnings stop at 75% of the existing per-second detail quota;
 the remaining quota is reserved for critical latency. Aggregate counts do not
 depend on detail admission.
+
+Block snapshots also contain bounded device/operation deltas with a separate
+sub-millisecond histogram layout. The family metric remains authoritative for
+summaries and automatic triggers. An independent block-sensor worker refreshes
+immutable sysfs topology; the recorder loop performs no sysfs reads. Device
+metadata is sequence-checked and retained without holding the topology backing
+array. Nested storage is accounted, and copy-on-write rollup merges preserve
+selected captures. See [storage semantics](storage.md).
 
 Best-effort is default. An enabled sensor that cannot initialize is unavailable;
 a permanently failed sensor gets one final aggregate read before it is closed

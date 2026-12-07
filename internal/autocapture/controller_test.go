@@ -18,6 +18,17 @@ func metric(family string, start, end, n uint64) model.Metric {
 }
 func seconds(n uint64) uint64 { return n * uint64(time.Second) }
 
+func TestDeviceSubdivisionsDoNotMultiplyAutomaticTriggers(t *testing.T) {
+	c := New(config.Default(), model.Families)
+	m := metric("block_io", 99, 100, 2)
+	m.Block = &model.BlockMetrics{HistogramMinNS: 10000, Devices: []model.DeviceMetric{{Critical: 2}, {Critical: 2}}, AttributionMisses: 1}
+	c.Observe(m, seconds(100))
+	incident, _ := c.Begin()
+	if c.Health().Detected != 2 || len(incident.Triggers) != 1 || incident.Triggers[0].Count != 2 {
+		t.Fatal("device rows duplicated family evidence", incident, c.Health())
+	}
+}
+
 func TestFixedWindowsCoalesceAndStartConsecutiveIncidents(t *testing.T) {
 	c := New(config.Default(), model.Families)
 	c.Observe(metric("block_io", 99, 100, 2), seconds(100))

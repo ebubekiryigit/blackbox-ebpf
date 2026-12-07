@@ -4,6 +4,7 @@
 struct gendisk {
   int major;
   int first_minor;
+  __u64 diskseq;
 } CORE;
 struct request_queue {
   struct gendisk *disk;
@@ -26,6 +27,8 @@ struct {
   __type(key, __u64);
   __type(value, struct inflight);
 } starts SEC(".maps");
+
+#include "device_metrics.h"
 const volatile __u32 rq_arg_index = 0;
 const volatile __u32 requeue_arg_index = 0;
 SEC("raw_tp/block_rq_issue") int issue(struct bpf_raw_tracepoint_args *ctx) {
@@ -50,6 +53,8 @@ SEC("raw_tp/block_rq_issue") int issue(struct bpf_raw_tracepoint_args *ctx) {
   if (d) {
     v.identity.major = BPF_CORE_READ(d, major);
     v.identity.minor = BPF_CORE_READ(d, first_minor);
+    if (bpf_core_field_exists(d->diskseq))
+      v.identity.disk_seq = BPF_CORE_READ(d, diskseq);
   }
   v.identity.bytes = BPF_CORE_READ(rq, __data_len);
   v.identity.operation = BPF_CORE_READ(rq, cmd_flags) & 255;
@@ -100,6 +105,7 @@ int complete(struct bpf_raw_tracepoint_args *ctx) {
   }
   __u64 latency = bpf_ktime_get_ns() - v->timing.start;
   histogram(s, latency);
+  device_observation(s, &v->identity, latency);
   __sync_fetch_and_add(&s->bytes, v->identity.bytes);
   if (latency >= threshold_ns) {
     __sync_fetch_and_add(&s->anomalies, 1);

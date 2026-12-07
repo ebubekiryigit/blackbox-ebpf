@@ -21,6 +21,8 @@ typedef __u32 __wsum;
 #define CORE __attribute__((preserve_access_index))
 #define BPF_MAP_TYPE_HASH 1
 #define BPF_MAP_TYPE_PERCPU_ARRAY 6
+#define BPF_MAP_TYPE_PERCPU_HASH 5
+#define BPF_F_NO_PREALLOC 1
 #define BPF_MAP_TYPE_RINGBUF 27
 #define BPF_ANY 0
 #define BPF_NOEXIST 1
@@ -47,6 +49,7 @@ struct task_struct {
   struct css_set *cgroups;
 } CORE;
 struct stats {
+	__u64 device_attribution_misses;
   __u64 histogram[BLACKBOX_HISTOGRAM_BUCKETS];
   __u64 count;
   __u64 anomalies;
@@ -66,6 +69,7 @@ struct detail_budget {
 };
 // This wire structure is fixed-width and little-endian on supported hosts.
 struct event {
+	__u64 disk_seq;
   __u64 mono_ns;
   __u64 latency_ns;
   __u64 cgroup_id;

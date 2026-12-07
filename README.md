@@ -13,8 +13,8 @@ starts investigating: I/O latency, scheduler delay, TCP retransmits and resets,
 OOM victims, and gaps in the collection itself. It runs locally with no external
 service, database, or listening TCP port.
 
-> **v0.2.0 is a public preview.** Broad kernel validation and sustained production
-> overhead measurements remain on the [roadmap](ROADMAP.md).
+> **Blackbox is in public preview.** Review the
+> [compatibility and upgrade notes](docs/compatibility.md) before deploying a new version.
 
 ![Blackbox daemon, status, snapshot, and analysis workflow](docs/terminal-demo.gif)
 
@@ -62,8 +62,8 @@ manual snapshots are not rotated.
 Blackbox writes and verifies a replacement before rotating older files. A failed
 write keeps existing captures, but staging briefly needs extra disk space and
 fails without deleting them if the free-space reserve cannot be maintained.
-Existing v0.1 configurations inherit this new default on upgrade; see the
-[v0.2.0 upgrade notes](docs/compatibility.md#upgrade-from-v010) before deploying.
+See the [upgrade notes](docs/compatibility.md#upgrade-from-v020-to-v030) for
+configuration changes and how to open captures from earlier releases.
 
 With Compose, files appear in `captures/auto/`. `status` shows the last saved path
 and failures. Analyze a saved file with the same `analyze` command. Set
@@ -75,13 +75,18 @@ for timing, storage limits, and failure handling.
 
 | Signal | Evidence |
 | --- | --- |
-| Block I/O | Device request latency histograms and retained slow-request details |
+| Block I/O | Family and per-device/operation latency histograms, rates, slow-request details and sampled disk topology |
 | Scheduler | Runnable-to-running latency and retained slow-task details |
 | TCP | Retransmissions and sent/received reset observations with endpoints |
 | OOM | Kernel-selected out-of-memory victims |
 
 The OOM sensor does not observe userspace termination decisions such as
 systemd-oomd, earlyoom or kubelet eviction.
+
+Device reports include visible NVMe controllers, partition parents, MD RAID
+members and device-mapper dependencies. Logical layers without measured requests
+are labelled unmeasured. Hardware health and SMART are outside this scope;
+see [measurement boundaries and resource limits](docs/storage.md).
 
 Normal activity stays in bounded kernel aggregates. Only selected details cross
 to userspace. Kernel maps, rings, queues, retained history, capture decoding, and
@@ -120,7 +125,7 @@ provides static Linux binaries for `amd64` and `arm64`. Each archive includes th
 example config, systemd unit, project licenses, and runtime dependency notices.
 
 ```sh
-version=v0.2.0
+version=v0.3.0
 arch=amd64 # use arm64 on ARM hosts
 archive="blackbox-${version}-linux-${arch}.tar.gz"
 

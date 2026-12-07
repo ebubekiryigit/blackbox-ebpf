@@ -16,6 +16,28 @@ import (
 	"github.com/ebubekiryigit/blackbox-ebpf/internal/terminal"
 )
 
+func TestStatusExplainsDeviceCapacityAndAttributionLoss(t *testing.T) {
+	for _, misses := range []uint64{0, 7} {
+		h := model.Health{Sensors: []model.SensorHealth{{Name: "block_io", State: "healthy", DeviceCapacity: 128, DeviceValueBudget: 384 << 10, DeviceAttributionMisses: misses, StorageTopologyState: "available"}}}
+		var out bytes.Buffer
+		if err := renderStatus(&out, h, nil, terminal.Theme{}, false); err != nil {
+			t.Fatal(err)
+		}
+		text := strings.Join(strings.Fields(out.String()), " ")
+		for _, want := range []string{"128 disk lifetimes", "0.38 MiB", "topology available", "reusable addresses"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("missing %s: %s", want, out.String())
+			}
+		}
+		if strings.Contains(out.String(), "COLLECTION NOTES") != (misses > 0) {
+			t.Fatal(out.String())
+		}
+		if misses > 0 && !strings.Contains(out.String(), "7 measured requests lacked device attribution") {
+			t.Fatal(out.String())
+		}
+	}
+}
+
 func TestStatusReturnsFailureWhenNoSensorIsActive(t *testing.T) {
 	for _, mode := range []string{"human", "json"} {
 		t.Run(mode, func(t *testing.T) {

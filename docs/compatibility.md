@@ -1,18 +1,55 @@
 # Compatibility and upgrades
 
-Blackbox v0.2 is a public preview. Application releases, YAML configuration,
-`.bbx` captures, and the control socket have separate version contracts. Before
-v1, development captures are not guaranteed to remain compatible across clock
-semantics changes. Captures without a clock source are rejected rather than
-silently interpreted as BOOTTIME. Preserve captures needed as evidence and
-analyze them with the version that wrote them.
+Blackbox is a public preview. Application releases, YAML configuration, `.bbx`
+captures, and the control socket have separate version contracts. Preserve
+captures needed as evidence and analyze them with the version that wrote them.
 
-| Contract | Current development | Policy |
+| Contract | v0.3.0 | Policy |
 | --- | --- | --- |
-| Application release | `0.2.0`; no new release version yet | Follow SemVer for releases |
+| Application release | `0.3.0` | Follow SemVer for releases |
 | YAML configuration | Unversioned | Unknown keys fail; document any changed meaning |
-| `.bbx` capture | Format `1`, BOOTTIME event and window timestamps | No migration path for older development captures |
+| `.bbx` capture | Format `1`, BOOTTIME event and window timestamps | Use the analyzer shipped with the recorder |
 | Control socket | Protocol `1` | Client and daemon reject mismatched protocols |
+
+## Upgrade from v0.2.0 to v0.3.0
+
+Save any required in-memory history with the running daemon before restarting.
+Keep the v0.2.0 binary, original config and captures for rollback and offline
+analysis. Released v0.2.0 captures lack the required BOOTTIME clock metadata and
+v0.3.0 rejects them even though both releases use container format `1`. Use the
+v0.3.0 analyzer for new captures. Run `blackbox config check --config PATH`
+against a copy of the migrated config before replacing the running daemon.
+
+Remove `max_memory` from YAML and `--max-memory` from launch commands before
+restarting. The strict config loader rejects the removed key. The fixed 64 MiB
+recorder accounting budget replaces the old configurable budget, which defaulted
+to 32 MiB. Hosts that previously set a larger budget may retain fewer details.
+Restarting loads the new BPF programs and BOOTTIME timestamp source.
+
+For rollback, restore the saved v0.2.0 binary and config, then restart. If you
+reuse a v0.3.0 config, remove `auto_capture.write_timeout` and set
+`auto_capture.max_storage` to at most 1 TiB. Keep the v0.3.0 analyzer for any
+captures recorded since the upgrade.
+
+### Storage evidence and overhead
+
+Device I/O aggregates, disk sequence identities and sampled storage topology
+are additive format-1 fields. Older analyzers can omit these fields. Existing
+block thresholds, family totals and automatic triggers retain their meanings.
+
+The block sensor now maintains a lazily allocated per-CPU device map and samples
+read-only sysfs metadata every 30 seconds. This increases kernel/userspace work
+and can shorten detailed retention within the same 64 MiB accounting budget.
+Decoded captures remain bounded at 512 MiB; neither value caps RSS. Capacity and
+failure semantics, identity limitations and unsupported topology are documented
+in [storage](storage.md). Restart is required to load the new embedded programs;
+save unsaved evidence first. No additional automatic files are triggered solely
+by device subdivisions, topology or hardware-health observations.
+
+### Automatic captures and detail retention
+
+Automatic capture remains enabled by default. Set `auto_capture.enabled: false`
+to write only manual captures.
 
 The YAML schema has no `version` key. `auto_capture.write_timeout` is additive
 and defaults to 2 minutes independently of the control timeout. Earlier v0.2
@@ -48,30 +85,21 @@ with the old `requested start <= actual start` check reject such windows. Use th
 reader accompanying the new daemon. A suspend or delayed poll may also extend
 the actual post-window beyond one polling interval.
 
-The next release removes the `max_memory` YAML key and `--max-memory` flag.
-The name implied a total process memory cap, but it only controlled recorder
-history accounting and could exceed the `.bbx` decoded archive budget. Remove
-the key from existing config files before upgrading; strict parsing rejects it.
-The recorder now uses a fixed 64 MiB accounting budget, so hosts previously
-configured above that value may retain less detailed history. When the budget
-fills, the oldest detailed segments become one-minute aggregate-only rollups;
-there is no fixed detail-retention duration. Status reports actual detailed and
-aggregate spans. Captures record an `aggregate_only_until_ns` boundary, and the
-new analyzer explains it without treating summarized counts as missing sensor
-coverage. Older readers ignore this pre-v1 field; use the new reader for new
-captures. `auto_capture.max_storage` no longer
-has a 1 TiB ceiling; the default stays 1 GiB and `max_files` still bounds the
-per-write directory scan/sort work.
+When the recorder budget fills, the oldest detailed segments become one-minute
+aggregate-only rollups. Status reports actual detailed and aggregate spans.
+Captures record an `aggregate_only_until_ns` boundary, and the analyzer reports
+where details were compacted. `auto_capture.max_storage` accepts quotas above
+1 TiB. The default stays 1 GiB and `max_files` bounds per-write directory work.
 
-Compared with earlier development builds, the recorder accounting budget rises
-from 32 to 64 MiB and the decoded `.bbx` archive limit from 256 to 512 MiB.
+The decoded `.bbx` archive limit rises from 256 to 512 MiB.
 The encoded transport limit stays 512 MiB and the entry limit stays 100,000.
 The larger recorder budget is filled on demand; recording, snapshots and
 offline analysis may use more memory. These limits do not cap process RSS,
 and full `--json` report serialization can add substantial temporary memory.
 Use the accompanying analyzer: new captures above 256 MiB decoded size are
 rejected by earlier readers even though the capture format number is unchanged.
-The new reader continues to accept smaller captures with current clock metadata.
+
+### Status and timestamp metadata
 
 The control health response adds `retained_span_ns` without changing protocol
 version `1`; older clients ignore it, and a newer client hides the age line
@@ -109,25 +137,12 @@ history. A one-hour Linux suspend advances BOOTTIME and excludes pre-suspend
 events from `--last 10m`. A VM pause that also stops the guest BOOTTIME clock
 cannot be inferred from guest timestamps alone.
 
-## Upgrade from v0.2.0 to the next release
+## Upgrade from v0.1.0 to v0.2.0
 
-Restart the daemon to load the new BPF objects and BOOTTIME timestamp source;
-save any in-memory history you need first. Preserve old `.bbx` files and the
-binary that wrote them. Released v0.1.0/v0.2.0 captures lack the required
-BOOTTIME clock metadata and are rejected by the new reader, even though the
-container format number is still 1. Remove
-`max_memory` from YAML and startup flags before restarting; other
-configuration and control socket contracts are unchanged. Verify new captures
-with the new analyzer before retiring the previous binary.
+v0.2.0 kept the v0.1 YAML, capture and socket protocols. Automatic incident
+publication became the default when `auto_capture` was omitted.
 
-## Upgrade from v0.1.0
-
-There is no incompatible YAML, capture-format or socket-protocol change. The
-default behavior does change: recording can now publish files without a manual
-snapshot request.
-
-v0.1 YAML files remain accepted, but automatic incident publication is enabled by
-default when `auto_capture` is omitted. Before upgrading, review the writable
+Before upgrading, review the writable
 `/var/lib/blackbox/captures/auto` directory and rotation policy, or set
 `auto_capture.enabled: false` to keep manual-only recording. Defaults allow up to
 1000 published files or 1 GiB; staging one replacement can briefly require up to
@@ -139,16 +154,13 @@ coverage. Pending incidents do not survive daemon restart.
 
 The v0.1.0 binary rejects the new `auto_capture` YAML keys and CLI flags, so
 remove them before rolling back. Preserve the previous config and existing
-captures. Its analyzer ignores automatic trigger metadata and may miss the
-critical reason if the source aggregates were evicted. Analyze released v0.2
-automatic captures with the v0.2 reader; the current BOOTTIME development reader rejects
-those older captures.
+captures. The v0.1.0 analyzer ignores automatic trigger metadata and may miss
+the critical reason if the source aggregates were evicted. Analyze released
+v0.2 captures with the v0.2 reader.
 
 Automatic trigger metadata and status fields are additive within v0.2. Older
 readers may ignore trigger metadata; current readers show it without adding it
 to retained metric counts.
-The capture format and socket protocol remain `1`; only the application version
-changes to `0.2.0`.
 
 ## Upgrade an installation
 
@@ -157,7 +169,7 @@ changes to `0.2.0`.
 3. Check the new binary with `blackbox version` and
    `blackbox config check --config PATH` before replacement.
 4. Analyze representative captures with the new binary. Use the previous binary
-   for development captures without a clock source.
+   for captures without a clock source.
 5. Replace the binary or image and restart with the validated config.
 6. Inspect `status`, sensor availability, and lifetime counters, then save and
    analyze a short new capture. In strict mode, verify every enabled sensor.
