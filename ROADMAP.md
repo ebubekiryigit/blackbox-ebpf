@@ -1,7 +1,11 @@
 # Roadmap
 
-Blackbox v0.2 is a public preview. Priorities focus on dependable local evidence,
+Blackbox is in public preview. Priorities focus on dependable local evidence,
 bounded overhead and reproducible validation. Items are not release-date promises.
+
+The v0.3 preview covers device-level I/O and sampled storage topology. Its
+release candidate passed the six-channel Linux kernel matrix on both ARM64
+and AMD64, plus end-to-end MD RAID1 and device-mapper testing in a local guest.
 
 ## Before a stable release
 

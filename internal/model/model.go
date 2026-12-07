@@ -19,6 +19,7 @@ func (h Histogram) Count() (n uint64) {
 }
 
 type Event struct {
+	DiskSeq uint64 `json:"disk_sequence,omitempty"`
 	// MonoNS is a CLOCK_BOOTTIME timestamp. The field name is retained in the
 	// pre-v1 archive and sensor wire contract.
 	MonoNS          uint64 `json:"mono_ns"`
@@ -55,6 +56,7 @@ type Counters struct {
 	DecodeFailures   uint64 `json:"detail_decode_failures,omitempty"`
 }
 type Metric struct {
+	Block *BlockMetrics `json:"block_devices,omitempty"`
 	// Zero-byte logical WRITE completion notifications are not device I/O or loss.
 	BookkeepingCompletions uint64    `json:"bookkeeping_completions,omitempty"`
 	Family                 string    `json:"family"`
@@ -83,15 +85,21 @@ const (
 )
 
 type SensorHealth struct {
-	BookkeepingCompletions uint64   `json:"bookkeeping_completions,omitempty"`
-	BudgetPruneFailures    uint64   `json:"detail_budget_prune_failures,omitempty"`
-	TCPResetCoverage       string   `json:"tcp_reset_coverage,omitempty"`
-	KernelBytes            uint64   `json:"kernel_bytes,omitempty"`
-	KernelBytesKnown       bool     `json:"kernel_bytes_known"`
-	Name                   string   `json:"name"`
-	State                  string   `json:"state"`
-	Reason                 string   `json:"reason,omitempty"`
-	Loss                   Counters `json:"loss"`
+	StorageTopologyState      string   `json:"storage_topology_state,omitempty"`
+	StorageTopologyObservedNS uint64   `json:"storage_topology_observed_ns,omitempty"`
+	DeviceCapacity            uint32   `json:"device_capacity,omitempty"`
+	DeviceValueBudget         uint64   `json:"device_value_budget_bytes,omitempty"`
+	DeviceAttributionMisses   uint64   `json:"device_attribution_misses,omitempty"`
+	DiskSequenceSupported     bool     `json:"disk_sequence_supported,omitempty"`
+	BookkeepingCompletions    uint64   `json:"bookkeeping_completions,omitempty"`
+	BudgetPruneFailures       uint64   `json:"detail_budget_prune_failures,omitempty"`
+	TCPResetCoverage          string   `json:"tcp_reset_coverage,omitempty"`
+	KernelBytes               uint64   `json:"kernel_bytes,omitempty"`
+	KernelBytesKnown          bool     `json:"kernel_bytes_known"`
+	Name                      string   `json:"name"`
+	State                     string   `json:"state"`
+	Reason                    string   `json:"reason,omitempty"`
+	Loss                      Counters `json:"loss"`
 }
 type Health struct {
 	AutoCapture        *AutoCaptureHealth  `json:"auto_capture,omitempty"`
@@ -121,13 +129,14 @@ type ClockDiscontinuity struct {
 	OffsetChangeNS int64     `json:"offset_change_ns"`
 }
 type Host struct {
-	Hostname     string    `json:"hostname"`
-	Kernel       string    `json:"kernel"`
-	Architecture string    `json:"architecture"`
-	BootID       string    `json:"boot_id"`
-	ClockSource  string    `json:"clock_source,omitempty"`
-	AnchorMonoNS uint64    `json:"anchor_mono_ns"`
-	AnchorWall   time.Time `json:"anchor_wall"`
+	Storage      *StorageTopology `json:"storage,omitempty"`
+	Hostname     string           `json:"hostname"`
+	Kernel       string           `json:"kernel"`
+	Architecture string           `json:"architecture"`
+	BootID       string           `json:"boot_id"`
+	ClockSource  string           `json:"clock_source,omitempty"`
+	AnchorMonoNS uint64           `json:"anchor_mono_ns"`
+	AnchorWall   time.Time        `json:"anchor_wall"`
 }
 
 func (h Host) Wall(ns uint64) time.Time {

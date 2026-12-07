@@ -214,6 +214,19 @@ func (container Container) Read(src io.Reader) (model.Capture, error) {
 			}
 		}
 		for _, m := range s.Metrics {
+			if err := m.Block.Validate(); err != nil {
+				return c, err
+			}
+			if m.Block != nil && m.Family != "block_io" {
+				return c, fmt.Errorf("device aggregates on non-block metric")
+			}
+			if m.Block != nil {
+				for _, d := range m.Block.Devices {
+					if d.CoveredNS > m.EndMonoNS-m.StartMonoNS {
+						return c, fmt.Errorf("device coverage exceeds aggregate interval")
+					}
+				}
+			}
 			if m.StartMonoNS > m.EndMonoNS || m.StartMonoNS < c.Manifest.StartMonoNS || m.EndMonoNS > c.Manifest.EndMonoNS {
 				return c, fmt.Errorf("metric outside capture window")
 			}

@@ -31,6 +31,7 @@ func RenderWithOptions(w io.Writer, r Report, options RenderOptions) error {
 		a = assess(r)
 	}
 	lines := []string{a.Signals, a.Evidence}
+	lines = append(lines, storageHighlight(r)...)
 	if len(a.Highlights) > 0 {
 		worst := a.Highlights[0]
 		for _, h := range a.Highlights[1:] {
@@ -81,6 +82,7 @@ func RenderWithOptions(w io.Writer, r Report, options RenderOptions) error {
 		}
 	}
 	t.Line(&b, terminal.Muted, "  ", "Latency percentiles are histogram bounds. Conclusions apply to captured evidence.")
+	renderStorage(&b, r, options)
 
 	shown := false
 	for _, n := range a.Reasons {
@@ -118,7 +120,15 @@ func RenderWithOptions(w io.Writer, r Report, options RenderOptions) error {
 				}
 			case "block_io":
 				block = true
-				detail = fmt.Sprintf("%s %d:%d · %d B", terminal.Clean(e.Operation), e.Major, e.Minor, e.Bytes)
+				device := model.DeviceID{Major: e.Major, Minor: e.Minor, DiskSeq: e.DiskSeq}
+				label := device.String()
+				for _, d := range r.Devices {
+					if device.DiskSeq != 0 && d.Device == device && d.Metadata != nil {
+						label = terminal.Clean(d.Metadata.Name) + " (" + label + ")"
+						break
+					}
+				}
+				detail = fmt.Sprintf("%s %s · %d B", terminal.Clean(e.Operation), label, e.Bytes)
 				if threshold := criticalThreshold(r.Manifest.Settings, e.Type); threshold > 0 && e.LatencyNS >= threshold {
 					tone = terminal.Critical
 				}
@@ -239,6 +249,16 @@ func signalView(r Report, s Summary) (terminal.Tone, string, string) {
 	}
 	switch s.Family {
 	case "block_io", "scheduler":
+		if s.Family == "block_io" {
+			slow, critical := blockDeviceSignals(r)
+			if slow > s.Anomalies || critical > s.Critical {
+				tone := terminal.Warning
+				if critical > 0 {
+					tone = terminal.Critical
+				}
+				return tone, quantity(max(slow, critical), "slow device observation", "slow device observations"), fmt.Sprintf("%d critical device observations · family sample: %s measured, %s slow. Family and device maps are sampled separately; totals are not added.", critical, terminal.Count(s.Count), terminal.Count(s.Anomalies))
+			}
+		}
 		unit, singular, empty := "I/O requests", "I/O request", "No completed I/O requests measured"
 		threshold := r.Manifest.Settings.BlockThresholdNS
 		if s.Family == "scheduler" {

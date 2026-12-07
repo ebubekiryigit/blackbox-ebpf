@@ -74,6 +74,9 @@ func assess(r Report) Assessment {
 		}
 	}
 	add := func(n CoverageReason) { a.Reasons = append(a.Reasons, n) }
+	if n := r.DeviceAttributionMisses; n > 0 {
+		add(CoverageReason{Code: "device_attribution_missing", Severity: "warning", Scope: "window", Sensor: "block_io", Count: n, Limited: true, Title: fmt.Sprintf("%d measured requests lack device attribution", n), Explanation: "Device identity was unavailable or the bounded device map could not admit these observations. Family totals and latency histograms remain valid; per-device evidence is incomplete."})
+	}
 	if end := r.Manifest.AggregateOnlyUntilNS; end > r.Manifest.StartMonoNS {
 		add(CoverageReason{Code: "older_details_compacted", Severity: "warning", Scope: "window", Limited: true, Title: "Older event details were compacted", Explanation: "Aggregate counts and histograms remain available through the older part of this capture, but individual event details from that period were discarded to stay within the recorder memory budget.", Evidence: []EvidenceRef{{Kind: "manifest", Value: fmt.Sprintf("aggregate_only_until_ns=%d", end)}}})
 	}
@@ -93,7 +96,11 @@ func assess(r Report) Assessment {
 		switch s.Family {
 		case "block_io", "scheduler":
 			critical := criticalCount(r, s)
-			a.Observed.Slow += max(s.Anomalies, details[s.Family], critical)
+			deviceSlow := uint64(0)
+			if s.Family == "block_io" {
+				deviceSlow, _ = blockDeviceSignals(r)
+			}
+			a.Observed.Slow += max(s.Anomalies, details[s.Family], critical, deviceSlow)
 			a.Observed.Critical += critical
 		case "tcp":
 			a.Observed.Retransmits = max(s.Retransmits, details["tcp_retransmit"])
@@ -130,6 +137,13 @@ func assess(r Report) Assessment {
 				explanation = "The kernel's socketless sent-reset tracepoint capability could not be determined. Zero observed resets cannot establish their absence."
 			}
 			add(CoverageReason{Code: "tcp_socketless_resets_unavailable", Severity: severity, Scope: "sensor_capability", Sensor: "tcp", Limited: limited, Title: "TCP reset coverage is limited", Explanation: explanation, Evidence: []EvidenceRef{{"sensor_health", lifeIndex, "tcp_reset_coverage=" + tcpResetCoverage}}})
+		}
+		if s.Family == "block_io" {
+			for _, h := range r.Manifest.Health.Sensors {
+				if h.Name == "block_io" && h.DeviceCapacity > 0 && !h.DiskSequenceSupported {
+					add(CoverageReason{Code: "block_device_identity_limited", Severity: "info", Scope: "sensor_capability", Sensor: "block_io", Title: "Device lifetime identity unavailable", Explanation: "This kernel lacks a disk sequence. Device aggregates identify reusable major:minor addresses; physical identity and hotplug attribution are unavailable."})
+				}
+			}
 		}
 		current, historical := model.CounterNotes(s.Family, s.Loss), model.CounterNotes(s.Family, life)
 		for _, n := range current {
@@ -201,6 +215,14 @@ func assess(r Report) Assessment {
 			continue
 		}
 		anomalies, retained := s.Anomalies, details[s.Family]
+		refs := []EvidenceRef{{"aggregate", i, fmt.Sprintf("anomalies=%d retained_details=0", anomalies)}}
+		if s.Family == "block_io" {
+			slow, critical := blockDeviceSignals(r)
+			if max(slow, critical) > anomalies {
+				anomalies = max(slow, critical)
+				refs = blockDeviceEvidence(r)
+			}
+		}
 		if s.Family == "tcp" {
 			anomalies, retained = s.Retransmits+s.Resets, details["tcp_retransmit"]+details["tcp_reset"]
 		}
@@ -208,7 +230,10 @@ func assess(r Report) Assessment {
 			anomalies = s.Count
 		}
 		if anomalies > 0 && retained == 0 {
-			add(CoverageReason{Code: "anomaly_details_missing", Severity: "warning", Scope: "window", Sensor: s.Family, Count: anomalies, Limited: true, Title: sensorName(s.Family) + ": anomalies counted, but no individual details retained", Explanation: "The aggregates show activity to review; process attribution and individual events are unavailable.", Evidence: []EvidenceRef{{"aggregate", i, fmt.Sprintf("anomalies=%d retained_details=0", anomalies)}}})
+			if s.Family != "block_io" {
+				refs = []EvidenceRef{{"aggregate", i, fmt.Sprintf("anomalies=%d retained_details=0", anomalies)}}
+			}
+			add(CoverageReason{Code: "anomaly_details_missing", Severity: "warning", Scope: "window", Sensor: s.Family, Count: anomalies, Limited: true, Title: sensorName(s.Family) + ": anomalies counted, but no individual details retained", Explanation: "The aggregates show activity to review; process attribution and individual events are unavailable.", Evidence: refs})
 		}
 	}
 	h := r.Manifest.Health
@@ -317,5 +342,9 @@ func criticalCount(r Report, s Summary) uint64 {
 			}
 		}
 	}
-	return max(s.Critical, retained)
+	deviceCritical := uint64(0)
+	if s.Family == "block_io" {
+		_, deviceCritical = blockDeviceSignals(r)
+	}
+	return max(s.Critical, retained, deviceCritical)
 }

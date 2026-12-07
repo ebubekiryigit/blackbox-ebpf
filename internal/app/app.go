@@ -437,12 +437,12 @@ func (e *Engine) RunWithReady(ctx context.Context, readySignal chan<- struct{}) 
 				result.ReleaseSnapshot = release
 				captureHealth := h
 				captureHealth.AutoCapture = nil
-				result.Capture = r.Snapshot(q.Last, now, tracker.host, captureHealth, "ebpf")
+				result.Capture = r.Snapshot(q.Last, now, e.captureHost(tracker.host), captureHealth, "ebpf")
 				result.Capture.Manifest.Settings = e.Settings()
 			}
 			reply(q, result)
 		}
-		auto.progress(now, previous, r, health, tracker.host)
+		auto.progress(now, previous, r, health, e.captureHost(tracker.host))
 	}
 }
 

@@ -18,6 +18,25 @@ type policytestDetailBudget struct {
 	Used uint64
 }
 
+type policytestDeviceKey struct {
+	_       structs.HostLayout
+	DiskSeq uint64
+	Major   uint32
+	Minor   uint32
+}
+
+type policytestDeviceStats struct {
+	_          structs.HostLayout
+	Operations [4]struct {
+		_         structs.HostLayout
+		Histogram [20]uint64
+		Count     uint64
+		Bytes     uint64
+		Anomalies uint64
+		Critical  uint64
+	}
+}
+
 type policytestPolicyInput struct {
 	_          structs.HostLayout
 	Action     uint64
@@ -34,20 +53,21 @@ type policytestRequestTiming struct {
 }
 
 type policytestStats struct {
-	_                      structs.HostLayout
-	Histogram              [11]uint64
-	Count                  uint64
-	Anomalies              uint64
-	Critical               uint64
-	Bytes                  uint64
-	Retransmits            uint64
-	Resets                 uint64
-	RingFailures           uint64
-	Suppressed             uint64
-	DetailBudgetFailures   uint64
-	TrackingFailures       uint64
-	Unmatched              uint64
-	BookkeepingCompletions uint64
+	_                       structs.HostLayout
+	DeviceAttributionMisses uint64
+	Histogram               [11]uint64
+	Count                   uint64
+	Anomalies               uint64
+	Critical                uint64
+	Bytes                   uint64
+	Retransmits             uint64
+	Resets                  uint64
+	RingFailures            uint64
+	Suppressed              uint64
+	DetailBudgetFailures    uint64
+	TrackingFailures        uint64
+	Unmatched               uint64
+	BookkeepingCompletions  uint64
 }
 
 // Names of all BPF objects in the ELF.
@@ -57,11 +77,13 @@ const (
 	policytestMapAggregates          = "aggregates"
 	policytestMapDetailBudgets       = "detail_budgets"
 	policytestMapDetails             = "details"
+	policytestMapDevices             = "devices"
 	policytestMapTestInput           = "test_input"
 	policytestMapTiming              = "timing"
 	policytestProgPolicies           = "policies"
 	policytestVarCriticalThresholdNs = "critical_threshold_ns"
 	policytestVarDetailRate          = "detail_rate"
+	policytestVarEmptyDevice         = "empty_device"
 	policytestVarThresholdNs         = "threshold_ns"
 )
 
@@ -117,6 +139,7 @@ type policytestMapSpecs struct {
 	Aggregates    *ebpf.MapSpec `ebpf:"aggregates"`
 	DetailBudgets *ebpf.MapSpec `ebpf:"detail_budgets"`
 	Details       *ebpf.MapSpec `ebpf:"details"`
+	Devices       *ebpf.MapSpec `ebpf:"devices"`
 	TestInput     *ebpf.MapSpec `ebpf:"test_input"`
 	Timing        *ebpf.MapSpec `ebpf:"timing"`
 }
@@ -127,6 +150,7 @@ type policytestMapSpecs struct {
 type policytestVariableSpecs struct {
 	CriticalThresholdNs *ebpf.VariableSpec `ebpf:"critical_threshold_ns"`
 	DetailRate          *ebpf.VariableSpec `ebpf:"detail_rate"`
+	EmptyDevice         *ebpf.VariableSpec `ebpf:"empty_device"`
 	ThresholdNs         *ebpf.VariableSpec `ebpf:"threshold_ns"`
 }
 
@@ -153,6 +177,7 @@ type policytestMaps struct {
 	Aggregates    *ebpf.Map `ebpf:"aggregates"`
 	DetailBudgets *ebpf.Map `ebpf:"detail_budgets"`
 	Details       *ebpf.Map `ebpf:"details"`
+	Devices       *ebpf.Map `ebpf:"devices"`
 	TestInput     *ebpf.Map `ebpf:"test_input"`
 	Timing        *ebpf.Map `ebpf:"timing"`
 }
@@ -162,6 +187,7 @@ func (m *policytestMaps) Close() error {
 		m.Aggregates,
 		m.DetailBudgets,
 		m.Details,
+		m.Devices,
 		m.TestInput,
 		m.Timing,
 	)
@@ -173,6 +199,7 @@ func (m *policytestMaps) Close() error {
 type policytestVariables struct {
 	CriticalThresholdNs *ebpf.Variable `ebpf:"critical_threshold_ns"`
 	DetailRate          *ebpf.Variable `ebpf:"detail_rate"`
+	EmptyDevice         *ebpf.Variable `ebpf:"empty_device"`
 	ThresholdNs         *ebpf.Variable `ebpf:"threshold_ns"`
 }
 

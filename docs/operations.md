@@ -20,6 +20,7 @@ Compose runs with host PID, cgroup and network namespaces:
 | Path / setting | Use |
 | --- | --- |
 | `/sys/kernel/btf` read-only | Kernel type information for CO-RE relocation and tracepoint layout |
+| `/sys` visibility | The collector only reads optional block names, partitions, MD/DM dependencies and NVMe controller relationships; missing paths leave numeric metrics intact |
 | `/etc/blackbox/config.yml` read-only bind | Explicit operator configuration |
 | `/var/lib/blackbox/captures` writable bind | Manual snapshots and rotated automatic captures under `auto/` |
 | `pid: host` | Host process metadata from `/proc` |
@@ -115,7 +116,7 @@ at least one enabled sensor is recording.
 
 ## Automatic incident captures
 
-Automatic capture is enabled by default in v0.2.0. The daemon uses selected sensors'
+Automatic capture is enabled by default. The daemon uses selected sensors'
 aggregate counters:
 `block_io` and `scheduler` trigger on critical latency, and `oom` on victim count.
 TCP is not a supported trigger. Disabled or unavailable recording sensors do not

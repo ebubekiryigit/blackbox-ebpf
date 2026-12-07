@@ -177,6 +177,19 @@ func TestKernelDaemonSnapshotAnalyze(t *testing.T) {
 		t.Fatal("daemon did not advertise its configured history")
 	}
 	report := analyzer.Analyze(recorded)
+	if len(report.Devices) == 0 {
+		t.Fatal("device aggregates did not survive daemon, snapshot and offline analysis")
+	}
+	for _, device := range report.Devices {
+		if device.CoveredNS == 0 {
+			t.Fatal("device interval coverage was lost")
+		}
+	}
+	for _, h := range recorded.Manifest.Health.Sensors {
+		if h.Name == "block_io" && h.StorageTopologyState != "pending" && recorded.Host.Storage == nil {
+			t.Fatal("sampled topology did not survive capture publication")
+		}
+	}
 	var critical uint64
 	for _, s := range report.Signals {
 		if !s.Available {

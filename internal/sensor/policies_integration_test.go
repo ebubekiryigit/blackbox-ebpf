@@ -3,6 +3,7 @@
 package sensor
 
 import (
+	"errors"
 	"sync"
 	"testing"
 
@@ -11,6 +12,54 @@ import (
 
 	"github.com/ebubekiryigit/blackbox-ebpf/internal/config"
 )
+
+func TestDevicePolicyRejectsMissingIdentityAndPreservesBuckets(t *testing.T) {
+	c := policyFixture(t, 1)
+	if _, err := runPolicy(c, 4, 0, 9999, 0); err != nil {
+		t.Fatal(err)
+	}
+	var key blockDeviceKey
+	if err := c.Maps["devices"].NextKey(nil, &key); !errors.Is(err, ebpf.ErrKeyNotExist) {
+		t.Fatal("missing disk was admitted as a synthetic device", key, err)
+	}
+	for _, sample := range []struct{ ns, op uint64 }{{9999, 0}, {10000, 0}, {3000000000, 0}, {20000, 2}, {40000, 255}} {
+		if _, err := runPolicy(c, 4, 259, sample.ns, sample.op); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cpus, err := ebpf.PossibleCPU()
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := make([]blockDeviceStats, cpus)
+	if err := c.Maps["devices"].Lookup(blockDeviceKey{Major: 259, DiskSeq: 42}, values); err != nil {
+		t.Fatal(err)
+	}
+	var count, first, second, last, flushBytes, other uint64
+	for _, v := range values {
+		count += v.Operations[0].Count
+		first += v.Operations[0].Histogram[0]
+		second += v.Operations[0].Histogram[1]
+		last += v.Operations[0].Histogram[19]
+		flushBytes += v.Operations[2].Bytes
+		other += v.Operations[3].Count
+	}
+	if count != 3 || first != 1 || second != 1 || last != 1 || flushBytes != 0 || other != 1 {
+		t.Fatalf("device buckets/operation groups changed: %d %d %d %d %d %d", count, first, second, last, flushBytes, other)
+	}
+	stats := make([]wireStats, cpus)
+	if err := c.Maps["aggregates"].Lookup(uint32(0), stats); err != nil {
+		t.Fatal(err)
+	}
+	var missing, total uint64
+	for _, v := range stats {
+		missing += v.DeviceAttributionMisses
+		total += v.Count
+	}
+	if missing != 1 || total != 6 {
+		t.Fatal("missing identity changed family totals", missing, total)
+	}
+}
 
 func policyFixture(t *testing.T, rate uint32) *ebpf.Collection {
 	t.Helper()
